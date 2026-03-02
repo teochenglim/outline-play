@@ -1,0 +1,51 @@
+# Traefik routing for Outline at http://localhost:30080/wiki
+#
+# Outline is designed to run at root of a domain. When given a sub-path via
+# the URL env var it only moves its router — static files, API, auth callbacks,
+# and other resources are always served at root-level paths (/api, /static, etc.).
+# All of those paths are captured here with a single OR rule.
+#
+# CSP middleware: Outline emits `script-src <URL>/wiki` which blocks lazy-loaded
+# chunks coming from /static/assets/. Removing the header for local dev is safe.
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: outline-strip-csp
+  namespace: default
+spec:
+  headers:
+    customResponseHeaders:
+      Content-Security-Policy: ""   # empty = Traefik deletes the header
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: outline
+  namespace: default
+spec:
+  entryPoints:
+    - web
+  routes:
+    # Single rule covering every path Outline serves outside of /wiki:
+    #   /api      — JSON API (called without base-path prefix)
+    #   /auth     — OAuth/OIDC callbacks
+    #   /static   — compiled JS/CSS bundles
+    #   /images   — user-uploaded images served locally
+    #   /locale   — i18n translation files
+    #   /share    — publicly shared documents
+    #   /wiki     — the main SPA (entry point)
+    - match: >-
+        PathPrefix(`/wiki`)
+        || PathPrefix(`/api`)
+        || PathPrefix(`/auth`)
+        || PathPrefix(`/static`)
+        || PathPrefix(`/images`)
+        || PathPrefix(`/locales`)
+        || PathPrefix(`/share`)
+      kind: Rule
+      middlewares:
+        - name: outline-strip-csp
+      services:
+        - name: outline
+          port: 80
